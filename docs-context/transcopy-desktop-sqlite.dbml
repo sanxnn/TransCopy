@@ -1,0 +1,95 @@
+Project TransCopy_Desktop {
+  database_type: 'SQLite'
+  Note: 'Local desktop database only. Not synchronized with the backend. Stores local preferences and translation History; never stores BYOK API keys or document text.'
+}
+
+Enum theme_mode {
+  light
+  dark
+  system
+}
+
+Enum translation_provider {
+  google_cloud_translation
+  deepl
+  gemini
+}
+
+Enum provider_access_mode {
+  developer_api
+  byok
+}
+
+Enum history_status {
+  succeeded
+  failed
+}
+
+Enum output_location_mode {
+  source_then_configured_folder
+}
+
+Table app_preferences {
+  id integer [pk, note: 'Singleton row; use id = 1.']
+  theme theme_mode [not null, default: 'system']
+  start_with_windows boolean [not null, default: false]
+  global_shortcut varchar(100) [not null, note: 'User-configurable global shortcut used while dragging one file.']
+  output_directory text [note: 'Configured fallback output directory.']
+  output_location_mode output_location_mode [not null, default: 'source_then_configured_folder']
+  cloud_translation_consent boolean [not null, default: false]
+  cloud_consent_updated_at datetime
+  cloud_consent_policy_version varchar(40)
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: 'Local non-secret application preferences. Main Window close-to-tray and exit-prevention behavior are product invariants, not user-configurable settings.'
+}
+
+Table provider_preferences {
+  provider translation_provider [pk]
+  access_mode provider_access_mode [not null]
+  is_default boolean [not null, default: false]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (is_default)
+  }
+
+  Note: 'One row per supported provider. Exactly one provider should be default. Enforce this with application validation or a SQLite partial unique index. BYOK secrets are stored only in Windows Credential Manager, never here.'
+}
+
+Table radial_language_slots {
+  id integer [pk, increment]
+  language_code varchar(20) [not null, unique]
+  display_name varchar(80) [not null]
+  is_enabled boolean [not null, default: true]
+  sort_order integer [not null, unique, note: 'Use values 1 through 8. Maximum eight configured language slots.']
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: 'Stores the user-selected radial language set. The application must enforce a maximum of eight rows and filter visibility against the current default provider language support. Disabled slots are hidden; active slots are laid out compactly.'
+}
+
+Table translation_history {
+  id text [pk, note: 'UUID stored as text for SQLite compatibility.']
+  source_file_name text [not null]
+  source_file_path text [not null]
+  output_file_path text [note: 'Null for failed translations. Successful History click opens the parent output folder.']
+  target_language_code varchar(20) [not null]
+  provider translation_provider [not null]
+  status history_status [not null]
+  source_file_size_bytes integer
+  started_at datetime [not null]
+  completed_at datetime
+  duration_ms integer
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (source_file_name)
+    (target_language_code)
+    (provider)
+    (status)
+    (created_at)
+    (status, created_at)
+  }
+
+  Note: 'Local-only History retained indefinitely until the user deletes records. Store metadata and file paths only; never store source text, translated text, OCR output, or document contents.'
+}
